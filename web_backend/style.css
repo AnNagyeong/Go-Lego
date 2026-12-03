@@ -3521,3 +3521,27 @@ body.route-planner-mode .route-endpoint-summary { display: none; }
 .pano-cone { width: 120px; height: 120px; pointer-events: none; transform-origin: 50% 50%; transition: transform 0.12s linear; }
 .pano-cone svg { display: block; overflow: visible; }
 .pano-minimap { position: absolute; top: 58px; right: 12px; z-index: 2; width: 150px; height: 150px; border: 2px solid #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); background: #e9ecef; }
+/* ===== 파노라마: 지도 위 시점 표시 / 뷰어 미니맵 ===== */
+.pano-cone { width: 120px; height: 120px; pointer-events: none; transform-origin: 50% 50%; transition: transform 0.12s linear; }
+.pano-cone svg { display: block; overflow: visible; }
+.pano-minimap { position: absolute; top: 58px; right: 12px; z-index: 2; width: 150px; height: 150px; border: 2px solid #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); background: #e9ecef; }
+
+/* ===== 안내 시작 후 화면: 상단 안내 배너 + 시트 축소 ===== */
+.nav-banner { position: absolute; top: 12px; left: 14px; right: 14px; z-index: 60; display: flex; align-items: center; gap: 12px; padding: 12px 16px; box-sizing: border-box; border-radius: 18px; background: #1d4ed8; color: #fff; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.25); }
+.nav-banner[hidden] { display: none; }
+.nav-banner.warn { background: #c2410c; }
+.nav-banner.arrived { background: #15803d; }
+.nav-banner-icon { flex: 0 0 52px; height: 52px; border-radius: 14px; background: rgba(255, 255, 255, 0.18); display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 700; }
+.nav-banner-text { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.nav-banner-text strong { font-size: 18px; line-height: 1.25; }
+.nav-banner-text span { font-size: 13px; opacity: 0.92; }
+body.navigation-mode .search-bar, body.navigation-mode .quick-route-panel { display: none !important; }
+body.navigation-mode .bottom-sheet.route-sheet.expanded { height: auto; max-height: none; overflow: visible; padding-bottom: 14px; }
+body.navigation-mode .route-sheet .sheet-content { height: auto; overflow: visible; }
+body.navigation-mode .route-sheet #panelContent > :not(.pano-preview-slot):not(.info-cards):not(.sheet-actions) { display: none !important; }
+body.navigation-mode .route-sheet #routeListBtn { display: none; }
+body.navigation-mode .route-sheet .sheet-actions .primary-btn { flex: 1; width: 100%; }
+body.navigation-mode .route-sheet .pano-preview { height: 88px; }
+.nav-banner-text { flex: 1; }
+.nav-banner-end { flex: 0 0 auto; padding: 8px 14px; border: 1px solid rgba(255, 255, 255, 0.6); border-radius: 999px; background: rgba(255, 255, 255, 0.16); color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; }
+.nav-banner-end:active { background: rgba(255, 255, 255, 0.32); }

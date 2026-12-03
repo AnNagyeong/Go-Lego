@@ -222,8 +222,9 @@
     el.innerHTML =
       '<svg width="120" height="120" viewBox="0 0 120 120" aria-hidden="true">' +
       '<path d="M60 60 L' + x1 + " " + y + " A56 56 0 0 1 " + x2 + " " + y +
-      ' Z" fill="rgba(37,99,235,0.28)" stroke="rgba(37,99,235,0.9)" stroke-width="1.5"/>' +
-      '<circle cx="60" cy="60" r="6" fill="#2563eb" stroke="#fff" stroke-width="2.5"/>' +
+      ' Z" fill="rgba(124,58,237,0.28)" stroke="rgba(124,58,237,0.9)" stroke-width="1.5"/>' +
+      '<circle cx="60" cy="60" r="11" fill="#fff" stroke="#7c3aed" stroke-width="2.5"/>' +
+      '<text x="60" y="65" text-anchor="middle" font-size="13">📷</text>' +
       "</svg>";
     return el;
   }
@@ -299,7 +300,8 @@
     var heading = viewHeading();
     var mainMap = typeof map !== "undefined" ? map : null;
 
-    if (pair && mainMap && (state.active || previewRefs())) placeCone("main", mainMap, pair.from, heading);
+    // 안내 중에는 내 위치(파란 점)와 헷갈리지 않도록 메인 지도에는 표시하지 않는다
+    if (pair && mainMap && !state.active && previewRefs()) placeCone("main", mainMap, pair.from, heading);
     else removeCone("main");
 
     if (pair && state.overlayOpen) updateMiniMap(pair, heading);
@@ -425,12 +427,14 @@
   /* ---------- script.js 에서 호출하는 API ---------- */
 
   function start(route) {
+    if (window.NavGuide) window.NavGuide.start(route);
     state.active = true;
     state.manualUntil = 0;
     attachPreview(route || state.route);
   }
 
   function update(location, route) {
+    if (window.NavGuide) window.NavGuide.update(location, route);
     if (!state.active) return;
 
     var changed = false;
@@ -470,6 +474,7 @@
   }
 
   function stop() {
+    if (window.NavGuide) window.NavGuide.stop();
     state.active = false;
     closeViewer();
     if (previewRefs() && currentPair()) render();
