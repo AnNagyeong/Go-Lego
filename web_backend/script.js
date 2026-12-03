@@ -600,9 +600,9 @@ function getAddressLabelFromMapCenter() {
       const address = result[0].address;
       resolve(
         roadAddress?.building_name ||
-          roadAddress?.address_name ||
-          address?.address_name ||
-          ""
+        roadAddress?.address_name ||
+        address?.address_name ||
+        ""
       );
     });
   });
@@ -838,8 +838,8 @@ function favoriteGroupMarkup(group) {
           </select>
         </div>
         <button class="favorite-delete-button" type="button" data-favorite-action="delete" aria-label="${escapeHTML(
-          group.name
-        )} 삭제">삭제</button>
+      group.name
+    )} 삭제">삭제</button>
       </article>
     `;
   }
@@ -852,8 +852,8 @@ function favoriteGroupMarkup(group) {
         <p>${groupCount} · ${visibility}</p>
       </div>
       <button class="group-menu-button" type="button" data-favorite-action="menu" aria-label="${escapeHTML(
-        group.name
-      )} 메뉴">⋮</button>
+    group.name
+  )} 메뉴">⋮</button>
     </article>
   `;
 }
@@ -932,20 +932,20 @@ function renderFavoriteGroupDetail(groupId) {
   const places = Array.isArray(group.places) ? group.places : [];
   const placeItems = places.length
     ? places
-        .map(
-          (place, index) => `
+      .map(
+        (place, index) => `
             <article class="favorite-place-item" data-favorite-place-index="${index}">
               <div>
                 <strong>${escapeHTML(place.name || "이름 없는 장소")}</strong>
                 <span>${escapeHTML(place.address || "주소 정보 없음")}</span>
               </div>
               <button type="button" data-favorite-place-remove="${index}" aria-label="${escapeHTML(
-                place.name || "장소"
-              )} 삭제">삭제</button>
+          place.name || "장소"
+        )} 삭제">삭제</button>
             </article>
           `
-        )
-        .join("")
+      )
+      .join("")
     : `
       <div class="favorite-empty-state">
         <strong>저장한 장소가 없어요</strong>
@@ -1040,23 +1040,22 @@ function renderFavoriteGroupPicker(message = "") {
   const groups = [...favoriteGroups].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   const groupButtons = groups.length
     ? groups
-        .map((group) => {
-          const exists = Array.isArray(group.places)
-            ? group.places.some((place) => place.id === currentFavoriteCandidate.id)
-            : false;
-          return `
+      .map((group) => {
+        const exists = Array.isArray(group.places)
+          ? group.places.some((place) => place.id === currentFavoriteCandidate.id)
+          : false;
+        return `
             <button class="favorite-picker-group" type="button" data-favorite-group-id="${escapeHTML(group.id)}">
               <span class="favorite-star ${escapeHTML(group.color || "green")}" aria-hidden="true">★</span>
               <span>
                 <strong>${escapeHTML(group.name)}</strong>
-                <small>${favoriteGroupPlaceCount(group)} · ${group.visibility === "public" ? "공개" : "나만 보기"}${
-                  exists ? " · 저장됨" : ""
-                }</small>
+                <small>${favoriteGroupPlaceCount(group)} · ${group.visibility === "public" ? "공개" : "나만 보기"}${exists ? " · 저장됨" : ""
+          }</small>
               </span>
             </button>
           `;
-        })
-        .join("")
+      })
+      .join("")
     : `<p class="favorite-picker-empty">먼저 그룹을 만들어주세요.</p>`;
 
   panelContent.innerHTML = `
@@ -1754,13 +1753,13 @@ async function resolveClickedMapPlace(position) {
     x: position.getLng(),
     distance: currentLocationPosition
       ? Math.round(
-          getDistance(
-            currentLocationPosition.getLat(),
-            currentLocationPosition.getLng(),
-            position.getLat(),
-            position.getLng()
-          )
+        getDistance(
+          currentLocationPosition.getLat(),
+          currentLocationPosition.getLng(),
+          position.getLat(),
+          position.getLng()
         )
+      )
       : "",
   };
 }
@@ -2578,9 +2577,9 @@ function updateSelectedRouteSheet(route) {
   const routeSheetArgs = [
     `${endPlace.place_name}까지 ${routeLabel}`,
     `위험 구간 ${Number.isFinite(dangerCount) ? dangerCount : 0}곳 · ` +
-      (route.avoidedZones?.length ? `위험 구역 ${route.avoidedZones.length}곳 우회 · ` : "") +
-      `계단 ${Number(route.features?.stairs || 0)}개 · 경사로 ${Number(route.features?.ramps || 0)}개 · ` +
-      `엘리베이터 ${Number(route.features?.elevators || 0)}개 · 횡단보도 ${Number(route.features?.crosswalks || 0)}개`
+    (route.avoidedZones?.length ? `위험 구역 ${route.avoidedZones.length}곳 우회 · ` : "") +
+    `계단 ${Number(route.features?.stairs || 0)}개 · 경사로 ${Number(route.features?.ramps || 0)}개 · ` +
+    `엘리베이터 ${Number(route.features?.elevators || 0)}개 · 횡단보도 ${Number(route.features?.crosswalks || 0)}개`
   ];
   renderRoutePanel(...routeSheetArgs);
   window.PanoGuide?.attachPreview(route);
@@ -2593,10 +2592,10 @@ function updateSafetyRatio(route) {
     [serverRatio.safe, serverRatio.caution, serverRatio.danger].every((value) => Number.isFinite(Number(value)));
   const ratio = hasServerRatio
     ? {
-        safe: Number(serverRatio.safe),
-        warn: Number(serverRatio.caution),
-        danger: Number(serverRatio.danger),
-      }
+      safe: Number(serverRatio.safe),
+      warn: Number(serverRatio.caution),
+      danger: Number(serverRatio.danger),
+    }
     : calculateSafetyRatio(route?.path || []);
 
   const bars = [
@@ -2649,8 +2648,8 @@ function getDistance(lat1, lng1, lat2, lng2) {
   const a =
     Math.sin(dLat / 2) ** 2 +
     Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLng / 2) ** 2;
+    Math.cos((lat2 * Math.PI) / 180) *
+    Math.sin(dLng / 2) ** 2;
 
   return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
 }
@@ -3080,11 +3079,11 @@ async function processNavigationLocation(rawLocation, { initializeRoute = true }
       startPlace = correctedStart.snappedTo === "entrance"
         ? { ...correctedStart.entrance, source: "mapservice" }
         : {
-            place_name: "현재 위치",
-            x: correctedStart.longitude,
-            y: correctedStart.latitude,
-            source: "gps",
-          };
+          place_name: "현재 위치",
+          x: correctedStart.longitude,
+          y: correctedStart.latitude,
+          source: "gps",
+        };
       updateStartMarker(startPlace);
       syncQuickRouteInputs();
       await drawDefaultRouteFromSelection();
@@ -3553,6 +3552,8 @@ function renderRoutePanel(title, subtitle = "") {
 
     ${routeDetails}
   `;
+  window.PanoGuide?.sync();
+  updateStartRouteButtonState();
   updateStartRouteButtonState();
 }
 
@@ -4055,8 +4056,8 @@ function drawDangerZones(zones) {
 async function loadBarrierFreeKiosks() {
   try {
     const res = await fetch(
-  "/api/barrier-free-kiosks?query=서울특별시&page=1&size=100"
-);
+      "/api/barrier-free-kiosks?query=서울특별시&page=1&size=100"
+    );
     const data = await res.json();
 
     if (!res.ok || !data.ok) {
@@ -4285,7 +4286,7 @@ async function streamAgentChat(body, onStep) {
   const decoder = new TextDecoder("utf-8");
   let buffer = "";
   let result = null;
-  for (;;) {
+  for (; ;) {
     const { value, done } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");

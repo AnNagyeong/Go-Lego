@@ -1,12 +1,13 @@
 /*
  * 경로 안내 파노라마 (MapService 파노라마 기능 이식)
  *
- * - 안내 시작 시 지도 아래에 작은 패널을 띄우고, 현재 지점 사진을 다음 지점 방향으로 잘라 보여준다.
- * - 패널을 탭하면 360° 전체화면 뷰어가 열리고, 진행 방향을 바라본 상태로 시작한다.
- * - 다음 지점으로 넘어가는 방식: GPS 자동 + 이전/다음 버튼 수동
+ * - 경로 시트 맨 위 미리보기 한 곳에서 파노라마를 보여준다. (안내 시작 후에도 같은 자리)
+ * - 안내 시작 후에는 GPS 로 다음 지점에 가까워지면 자동으로 넘어가고, ‹ › 버튼으로 수동 이동도 된다.
+ * - 미리보기를 탭하면 360° 전체화면 뷰어가 열린다. 뷰어 안에는 지도(미니맵)가 있어 어디를 보는지 표시된다.
+ * - 메인 지도에도 사진 촬영 지점과 바라보는 방향(부채꼴)이 표시된다.
  * - 사진이 없는 지점은 "사진 없음"으로 표시한다.
  *
- * script.js 에서는 PanoGuide.start / update / stop 만 호출한다.
+ * script.js 에서는 PanoGuide.start / update / stop / attachPreview / sync 만 호출한다.
  */
 (function () {
   "use strict";
@@ -27,6 +28,8 @@
     manualUntil: 0,
     renderToken: 0,
     overlayOpen: false,
+    route: null,
+    bearing: 0,
   };
   var imageCache = new Map(); // url -> Promise<HTMLImageElement>
   var preview = { root: null }; // 경로 시트 맨 위 파노라마 미리보기
@@ -47,7 +50,12 @@
     pointers: new Map(),
     pinchStart: 0,
     pinchFov: 75,
+    lastHeading: -1,
   };
+
+  // 지도 위 시점 표시 (메인 지도 + 뷰어 안 미니맵)
+  var CONE_SPAN_DEG = 80;
+  var mapViz = { main: null, mini: null, miniMap: null, miniLine: null, miniKey: "", miniNode: "" };
 
   /* ---------- 유틸 ---------- */
 
@@ -168,46 +176,134 @@
 
     var token = ++state.renderToken;
     var bearing = bearingDegrees(pair.from.lat, pair.from.lng, pair.to.lat, pair.to.lng);
+    state.bearing = bearing;
     var total = state.path.length - 1;
-
-    els.stepLabel.textContent = state.step + 1 + " / " + total + " 지점";
-    els.fromName.textContent = pair.from.name;
-    els.toName.textContent = "→ " + pair.to.name;
-    els.direction.textContent = arrowFor(bearing) + " " + Math.round(bearing) + "° " + labelFor(bearing) + "쪽";
-    els.prevBtn.disabled = state.step <= 0;
-    els.nextBtn.disabled = state.step >= total - 1;
 
     var pv = previewRefs();
     if (pv) {
-      pv.tag.textContent = state.step + 1 + " / " + total + " · " + arrowFor(bearing) + " " + labelFor(bearing) + "쪽";
+      pv.tag.textContent =
+        (state.active ? "안내 중 · " : "") +
+        (state.step + 1) + " / " + total + " · " + arrowFor(bearing) + " " + labelFor(bearing) + "쪽";
       pv.prev.disabled = state.step <= 0;
       pv.next.disabled = state.step >= total - 1;
     }
 
     if (!pair.from.panorama_url) {
-      showEmpty("사진 없음");
       setPreview(previewRefs(), "사진 없음");
     } else {
-      showLoading();
       setPreview(previewRefs(), "불러오는 중...");
       loadPanorama(pair.from.panorama_url).then(
         function (img) {
           if (token !== state.renderToken) return;
-          drawDirectionCut(els.cutCanvas, img, bearing);
-          els.cutCanvas.hidden = false;
-          els.empty.hidden = true;
-          els.thumbBtn.disabled = false;
           setPreview(previewRefs(), "", img, bearing);
         },
         function () {
           if (token !== state.renderToken) return;
-          showEmpty("사진을 불러올 수 없습니다");
           setPreview(previewRefs(), "사진을 불러올 수 없습니다");
         }
       );
     }
 
     if (state.overlayOpen) showViewer();
+    updateMapViz();
+  }
+
+  /* ---------- 지도 위 시점 표시 ---------- */
+
+  function createCone() {
+    var el = document.createElement("div");
+    el.className = "pano-cone";
+    var c = 60;
+    var r = 56;
+    var half = toRad(CONE_SPAN_DEG / 2);
+    var x1 = (c - r * Math.sin(half)).toFixed(1);
+    var x2 = (c + r * Math.sin(half)).toFixed(1);
+    var y = (c - r * Math.cos(half)).toFixed(1);
+    el.innerHTML =
+      '<svg width="120" height="120" viewBox="0 0 120 120" aria-hidden="true">' +
+      '<path d="M60 60 L' + x1 + " " + y + " A56 56 0 0 1 " + x2 + " " + y +
+      ' Z" fill="rgba(37,99,235,0.28)" stroke="rgba(37,99,235,0.9)" stroke-width="1.5"/>' +
+      '<circle cx="60" cy="60" r="6" fill="#2563eb" stroke="#fff" stroke-width="2.5"/>' +
+      "</svg>";
+    return el;
+  }
+
+  function placeCone(slot, kmap, node, heading) {
+    var viz = mapViz[slot];
+    var pos = new kakao.maps.LatLng(node.lat, node.lng);
+    if (!viz) {
+      var el = createCone();
+      var overlay = new kakao.maps.CustomOverlay({
+        position: pos,
+        content: el,
+        xAnchor: 0.5,
+        yAnchor: 0.5,
+        zIndex: 14,
+        clickable: false,
+      });
+      viz = mapViz[slot] = { el: el, overlay: overlay };
+    }
+    viz.overlay.setPosition(pos);
+    if (viz.overlay.getMap() !== kmap) viz.overlay.setMap(kmap);
+    viz.el.style.transform = "rotate(" + heading + "deg)";
+  }
+
+  function removeCone(slot) {
+    var viz = mapViz[slot];
+    if (viz) viz.overlay.setMap(null);
+  }
+
+  // 지금 바라보는 방위 (북=0). 전체화면 뷰어가 열려 있으면 뷰어 시점, 아니면 다음 지점 방향.
+  function viewHeading() {
+    if (state.overlayOpen && viewer.camera) return (((Math.round(viewer.lon) + 90) % 360) + 360) % 360;
+    return Math.round(state.bearing);
+  }
+
+  function rotateCones(heading) {
+    ["main", "mini"].forEach(function (slot) {
+      if (mapViz[slot]) mapViz[slot].el.style.transform = "rotate(" + heading + "deg)";
+    });
+  }
+
+  function updateMiniMap(pair, heading) {
+    if (!els.mini || typeof kakao === "undefined") return;
+    var pos = new kakao.maps.LatLng(pair.from.lat, pair.from.lng);
+    if (!mapViz.miniMap) {
+      mapViz.miniMap = new kakao.maps.Map(els.mini, {
+        center: pos,
+        level: 2,
+        draggable: false,
+        scrollwheel: false,
+        disableDoubleClickZoom: true,
+      });
+    }
+    mapViz.miniMap.relayout();
+    if (mapViz.miniKey !== state.pathKey) {
+      if (mapViz.miniLine) mapViz.miniLine.setMap(null);
+      mapViz.miniLine = new kakao.maps.Polyline({
+        map: mapViz.miniMap,
+        path: state.path.map(function (node) { return new kakao.maps.LatLng(node.lat, node.lng); }),
+        strokeWeight: 4,
+        strokeColor: "#2563eb",
+        strokeOpacity: 0.7,
+      });
+      mapViz.miniKey = state.pathKey;
+    }
+    mapViz.miniMap.setCenter(pos);
+    placeCone("mini", mapViz.miniMap, pair.from, heading);
+  }
+
+  function updateMapViz() {
+    if (typeof kakao === "undefined") return;
+    var pair = currentPair();
+    var heading = viewHeading();
+    var mainMap = typeof map !== "undefined" ? map : null;
+
+    if (pair && mainMap && (state.active || previewRefs())) placeCone("main", mainMap, pair.from, heading);
+    else removeCone("main");
+
+    if (pair && state.overlayOpen) updateMiniMap(pair, heading);
+    viewer.lastHeading = heading;
   }
 
   /* ---------- 경로 시트 미리보기 (안내 시작 전) ---------- */
@@ -254,28 +350,23 @@
     }
   }
 
-  function hidePreview() {
-    var slot = document.querySelector(".pano-preview-slot");
-    if (slot) slot.hidden = true;
-    preview.root = null;
-  }
-
   // 경로 시트 맨 위(.pano-preview-slot)에 파노라마 미리보기를 붙인다.
   // 경로 지점 중 사진이 하나도 없으면 칸을 숨긴다.
   function attachPreview(route) {
     var slot = document.querySelector(".pano-preview-slot");
     preview.root = null;
-    if (!slot) return;
-    if (state.active) {
-      slot.hidden = true;
+    if (route) state.route = route;
+    if (!slot) {
+      if (!state.active) removeCone("main");
       return;
     }
 
-    var path = buildPath(route);
+    var path = buildPath(route || state.route);
     var hasPhoto = path.some(function (node) { return node.panorama_url; });
     if (path.length < 2 || !hasPhoto) {
       slot.hidden = true;
       slot.innerHTML = "";
+      removeCone("main");
       return;
     }
 
@@ -306,20 +397,6 @@
     render();
   }
 
-  function showEmpty(message) {
-    els.cutCanvas.hidden = true;
-    els.empty.hidden = false;
-    els.empty.textContent = message;
-    els.thumbBtn.disabled = true;
-  }
-
-  function showLoading() {
-    els.cutCanvas.hidden = true;
-    els.empty.hidden = false;
-    els.empty.textContent = "불러오는 중...";
-    els.thumbBtn.disabled = true;
-  }
-
   function setPath(route) {
     var path = buildPath(route);
     var key = pathKeyOf(path);
@@ -330,11 +407,6 @@
     return true;
   }
 
-  function showPanel(visible) {
-    els.panel.hidden = !visible;
-    document.body.classList.toggle("pano-guide-on", visible);
-  }
-
   function goToStep(nextStep, manual) {
     var maxStep = state.path.length - 2;
     var clamped = Math.max(0, Math.min(nextStep, maxStep));
@@ -342,37 +414,36 @@
     if (clamped === state.step) return;
     state.step = clamped;
     render();
+
+    // 안내 전에 미리보기를 넘겨볼 때는 지도도 그 지점으로 옮겨 준다
+    var pair = currentPair();
+    if (manual && !state.active && pair && typeof map !== "undefined" && typeof kakao !== "undefined") {
+      map.panTo(new kakao.maps.LatLng(pair.from.lat, pair.from.lng));
+    }
   }
 
   /* ---------- script.js 에서 호출하는 API ---------- */
 
   function start(route) {
-    if (!els.panel) return;
     state.active = true;
-    hidePreview();
     state.manualUntil = 0;
-    state.pathKey = "";
-    if (route) setPath(route);
-    if (state.path.length >= 2) {
-      showPanel(true);
-      render();
-    } else {
-      showPanel(false);
-    }
+    attachPreview(route || state.route);
   }
 
   function update(location, route) {
-    if (!state.active || !els.panel) return;
+    if (!state.active) return;
 
     var changed = false;
-    if (route && setPath(route)) changed = true;
-    if (state.path.length < 2) {
-      showPanel(false);
-      return;
-    }
-    if (els.panel.hidden) {
-      showPanel(true);
+    if (route && setPath(route)) {
+      state.route = route;
       changed = true;
+    }
+    if (state.path.length < 2) return;
+
+    // 경로 시트가 다시 그려져 미리보기가 사라졌으면 다시 붙인다
+    if (!previewRefs() && document.querySelector(".pano-preview-slot")) {
+      attachPreview(route || state.route);
+      changed = false;
     }
 
     var lat = Number(location && location.latitude);
@@ -400,13 +471,23 @@
 
   function stop() {
     state.active = false;
-    preview.root = null;
-    state.path = [];
-    state.pathKey = "";
-    state.step = 0;
-    state.renderToken += 1;
     closeViewer();
-    if (els.panel) showPanel(false);
+    if (previewRefs() && currentPair()) render();
+    else removeCone("main");
+  }
+
+  // 경로 시트가 다시 그려질 때 호출: 안내 중이면 미리보기를 복구하고, 경로가 사라졌으면 지도 표시를 지운다.
+  function sync() {
+    var slot = document.querySelector(".pano-preview-slot");
+    if (!slot) {
+      preview.root = null;
+      if (!state.active) removeCone("main");
+      return;
+    }
+    if (!slot.firstChild) {
+      if (state.active) attachPreview(state.route);
+      else removeCone("main");
+    }
   }
 
   /* ---------- 360° 전체화면 뷰어 (Three.js) ---------- */
@@ -512,6 +593,13 @@
       500 * Math.sin(phi) * Math.sin(theta)
     );
     viewer.renderer.render(viewer.scene, viewer.camera);
+
+    // 시점이 바뀌면 지도의 부채꼴도 같이 돌린다
+    var heading = viewHeading();
+    if (heading !== viewer.lastHeading) {
+      viewer.lastHeading = heading;
+      rotateCones(heading);
+    }
   }
 
   function setViewerNotice(message) {
@@ -579,7 +667,7 @@
   }
 
   function openViewer() {
-    if (!currentPair()) return;
+    if (!currentPair() || !els.overlay) return;
     if (!window.THREE) {
       window.alert("360° 뷰어를 불러오지 못했습니다. 네트워크 연결을 확인해주세요.");
       return;
@@ -589,6 +677,7 @@
     ensureViewer();
     resizeViewer();
     showViewer();
+    updateMapViz();
     if (!viewer.animId) renderLoop();
   }
 
@@ -600,40 +689,33 @@
       viewer.animId = null;
     }
     disposeMaterial();
+    removeCone("mini");
+    updateMapViz();
   }
 
   /* ---------- 초기화 ---------- */
 
   function init() {
-    els.panel = document.getElementById("panoGuide");
-    if (!els.panel) return;
-
-    els.thumbBtn = document.getElementById("panoThumbBtn");
-    els.cutCanvas = document.getElementById("panoCutCanvas");
-    els.empty = document.getElementById("panoEmpty");
-    els.stepLabel = document.getElementById("panoStepLabel");
-    els.fromName = document.getElementById("panoFromName");
-    els.toName = document.getElementById("panoToName");
-    els.direction = document.getElementById("panoDirection");
-    els.prevBtn = document.getElementById("panoPrevBtn");
-    els.nextBtn = document.getElementById("panoNextBtn");
-
     els.overlay = document.getElementById("panoOverlay");
+    if (!els.overlay) return;
+
     els.viewerCanvas = document.getElementById("panoViewerCanvas");
     els.viewerTitle = document.getElementById("panoViewerTitle");
     els.viewerNotice = document.getElementById("panoViewerNotice");
     els.viewerPrev = document.getElementById("panoViewerPrev");
     els.viewerNext = document.getElementById("panoViewerNext");
 
-    els.thumbBtn.addEventListener("click", openViewer);
-    els.prevBtn.addEventListener("click", function () { goToStep(state.step - 1, true); });
-    els.nextBtn.addEventListener("click", function () { goToStep(state.step + 1, true); });
+    // 전체화면 뷰어 안의 미니맵 (어디를 보는지 표시)
+    els.mini = document.createElement("div");
+    els.mini.className = "pano-minimap";
+    els.overlay.appendChild(els.mini);
+
     els.viewerPrev.addEventListener("click", function () { goToStep(state.step - 1, true); });
     els.viewerNext.addEventListener("click", function () { goToStep(state.step + 1, true); });
     document.getElementById("panoViewerClose").addEventListener("click", closeViewer);
   }
 
-  window.PanoGuide = { start: start, update: update, stop: stop, attachPreview: attachPreview };
+  window.PanoGuide = { start: start, update: update, stop: stop, attachPreview: attachPreview, sync: sync };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);

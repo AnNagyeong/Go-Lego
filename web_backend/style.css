@@ -3508,7 +3508,6 @@ body.route-planner-mode .route-endpoint-summary { display: none; }
 .pano-preview-nav[data-pano="next"] { right: 6px; }
 .pano-preview-nav:disabled { opacity: 0.3; cursor: default; }
 .pano-preview-tag { position: absolute; left: 8px; bottom: 8px; padding: 3px 9px; border-radius: 999px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 11px; pointer-events: none; }
-body.navigation-mode .pano-preview-slot { display: none; }
 /* ===== Agent: 생각하는 중 표시 ===== */
 .agent-thinking { min-width:190px; }
 .agent-thinking-steps { display:flex; flex-direction:column; gap:6px; margin:0; padding:0; list-style:none; }
@@ -3518,3 +3517,7 @@ body.navigation-mode .pano-preview-slot { display: none; }
 .agent-thinking-steps li.active::after { content:""; display:inline-block; width:6px; height:6px; margin-left:7px; border-radius:50%; background:#36d400; vertical-align:middle; animation:agentThinkingPulse 1s ease-in-out infinite; }
 @keyframes agentThinkingPulse { 0%,100% { opacity:.25; transform:scale(.8); } 50% { opacity:1; transform:scale(1.15); } }
 @media (prefers-reduced-motion:reduce) { .agent-thinking-steps li.active::after { animation:none; } }
+/* ===== 파노라마: 지도 위 시점 표시 / 뷰어 미니맵 ===== */
+.pano-cone { width: 120px; height: 120px; pointer-events: none; transform-origin: 50% 50%; transition: transform 0.12s linear; }
+.pano-cone svg { display: block; overflow: visible; }
+.pano-minimap { position: absolute; top: 58px; right: 12px; z-index: 2; width: 150px; height: 150px; border: 2px solid #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); background: #e9ecef; }
