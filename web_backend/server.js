@@ -268,7 +268,7 @@ async function isAdminUser(userId) {
   if (!userId) return false;
   const users = await readAuthUsers();
   const user = users.find((item) => item.id === userId);
-  return Boolean(user && user.userType === "Admin");
+  return Boolean(user && String(user.userType || "").toLowerCase() === "admin");
 }
 
 function reportRowToJson(row) {
@@ -1053,7 +1053,9 @@ async function handlePlacePhoto(req, res) {
     }
 
     const databasePhotos = await findMapServicePlacePhotos(id, name);
-    if (!GOOGLE_PLACES_API_KEY) {
+    // 팀이 MapService에 직접 수집한 사진이 있으면 그것만 대표 사진으로 쓰고,
+    // Google 장소 사진은 수집한 사진이 하나도 없을 때만 대체용으로 불러온다.
+    if (databasePhotos.length || !GOOGLE_PLACES_API_KEY) {
       return res.json({
         ok: true,
         photoUri: databasePhotos[0]?.photoUri || null,
@@ -1181,25 +1183,46 @@ async function handlePlacePhoto(req, res) {
 
 async function findMapServicePlacePhotos(id, rawName) {
   try {
+    const poiId = String(id || "").trim();
     const baseName = String(rawName || "")
       .split("_")[0]
       .replace(/한양여자대학교|한양여대/g, "")
       .trim();
-    const likeName = `%${baseName}%`;
+
+    // 1) ID로 정확히 찾는다: 이 POI 자신 → 이 입구의 건물 / 이 건물의 입구들.
+    // 2) 이름은 비어 있지 않을 때만 "건물명" 또는 "건물명_..." 으로 정확히 맞춘다.
+    //    (예전에는 "한양여자대학교_정문"처럼 이름이 비게 되면 LIKE '%%'로 아무 POI 사진이나 가져왔다.)
+    const conditions = [];
+    const params = [];
+    if (poiId) {
+      conditions.push(
+        "p.poi_id = ?",
+        "p.poi_id COLLATE utf8mb4_unicode_ci IN (SELECT building_poi_id FROM building_entrance WHERE entrance_poi_id = ?)",
+        "p.poi_id COLLATE utf8mb4_unicode_ci IN (SELECT entrance_poi_id FROM building_entrance WHERE building_poi_id = ?)"
+      );
+      params.push(poiId, poiId, poiId);
+    }
+    if (baseName) {
+      conditions.push("p.poi_name = ?", "p.poi_name LIKE ?");
+      params.push(baseName, `${baseName.replace(/[\\%_]/g, "\\$&")}\\_%`);
+    }
+    if (!conditions.length) return [];
+
     const [rows] = await mapServiceDb.execute(
       `
       SELECT DISTINCT p.poi_id, p.poi_name, p.poi_type, p.photo_url
       FROM poi p
-      LEFT JOIN building_entrance be
-        ON p.poi_id COLLATE utf8mb4_unicode_ci = be.entrance_poi_id
-      LEFT JOIN poi building
-        ON building.poi_id COLLATE utf8mb4_unicode_ci = be.building_poi_id
-      WHERE (p.poi_id = ? OR p.poi_name LIKE ? OR building.poi_id = ? OR building.poi_name LIKE ?)
-      ORDER BY CASE WHEN p.poi_type = 'building' THEN 0 WHEN p.poi_type = 'entrance' THEN 1 ELSE 2 END
-      LIMIT 8
+      WHERE ${conditions.map((condition) => `(${condition})`).join(" OR ")}
+      ORDER BY
+        CASE WHEN p.poi_id = ? THEN 0 ELSE 1 END,
+        CASE WHEN p.poi_type = 'building' THEN 0 WHEN p.poi_type = 'entrance' THEN 1 ELSE 2 END,
+        p.poi_name
+      LIMIT 12
       `,
-      [id, likeName, id, likeName]
+      [...params, poiId]
     );
+
+    const seen = new Set();
     const photos = await Promise.all(rows.map(async (row) => {
       let photoUri = normalizeMapServicePhotoUrl(row.photo_url);
       if (!photoUri) {
@@ -1218,7 +1241,11 @@ async function findMapServicePlacePhotos(id, rawName) {
         attributions: [],
       };
     }));
-    return photos.filter(Boolean);
+    return photos.filter((photo) => {
+      if (!photo || seen.has(photo.photoUri)) return false;
+      seen.add(photo.photoUri);
+      return true;
+    });
   } catch (error) {
     console.warn("MapService place photo lookup failed:", error.message);
     return [];

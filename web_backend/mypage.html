@@ -184,25 +184,40 @@
         location.replace("index.html");
       });
 
-      if (user.userType === "Admin") {
-        initAdminSection(user);
-      }
+      // 관리자 여부는 로그인할 때 저장된 localStorage 값만 믿지 않고 서버에 다시 묻는다.
+      // (auth-users.json에서 Admin으로 바꾼 뒤 다시 로그인하지 않으면 예전 값이 남아 제보 목록이 안 보였다.)
+      initAdminSection(user);
     }
 
     function initAdminSection(user) {
       const adminSection = document.getElementById("adminSection");
       const adminReportList = document.getElementById("adminReportList");
-      adminSection.classList.remove("hidden");
+      const storedAsAdmin = String(user.userType || "").toLowerCase() === "admin";
+      if (storedAsAdmin) adminSection.classList.remove("hidden");
+
+      function rememberUserType(userType) {
+        if (user.userType === userType) return;
+        user.userType = userType;
+        localStorage.setItem("accessnavUser", JSON.stringify(user));
+      }
 
       async function loadPendingReports() {
         adminReportList.innerHTML = '<p class="admin-empty">불러오는 중...</p>';
         try {
           const response = await fetch(
-            `/api/accessibility-reports?status=pending&adminId=${encodeURIComponent(user.id)}`
+            `/api/accessibility-reports?status=pending&adminId=${encodeURIComponent(user.id || "")}`
           );
           const data = await response.json();
+          if (response.status === 403) {
+            // 서버 기준으로 관리자가 아니면 관리자 영역을 숨긴다.
+            adminSection.classList.add("hidden");
+            if (storedAsAdmin) rememberUserType("Requester");
+            return;
+          }
           if (!data.ok) throw new Error(data.error || "목록을 불러오지 못했습니다.");
-          renderReports(data.reports);
+          adminSection.classList.remove("hidden");
+          rememberUserType("Admin");
+          renderReports(data.reports || []);
         } catch (error) {
           adminReportList.innerHTML = `<p class="admin-empty">${error.message}</p>`;
         }
