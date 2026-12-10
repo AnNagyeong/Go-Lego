@@ -90,6 +90,33 @@ async function ensureEmergencyHelpTable() {
 // userId -> Set of socket.id (한 사용자가 여러 탭/기기로 접속할 수 있어 Set으로 관리)
 const userSocketRoom = (userId) => `user:${userId}`;
 
+const HELP_REQUEST_REPLAY_MINUTES = 10;
+
+async function sendRecentPendingHelpRequest(socket, userId) {
+  const [rows] = await db.execute(
+    `SELECT * FROM emergency_help_requests
+     WHERE status = 'pending'
+       AND requester_id <> ?
+       AND created_at >= NOW() - INTERVAL ${HELP_REQUEST_REPLAY_MINUTES} MINUTE
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [String(userId)]
+  );
+  const row = rows[0];
+  if (!row) return;
+
+  socket.emit("help:incoming", {
+    id: row.id,
+    requesterId: row.requester_id,
+    requesterName: row.requester_name,
+    lat: Number(row.lat),
+    lng: Number(row.lng),
+    locationLabel: row.location_label,
+    mobilityType: row.mobility_type,
+    createdAt: new Date(row.created_at).toISOString(),
+  });
+}
+
 io.on("connection", (socket) => {
   socket.data.userId = null;
 
@@ -99,6 +126,11 @@ io.on("connection", (socket) => {
     socket.data.userId = userId;
     socket.data.nickname = nickname || null;
     socket.join(userSocketRoom(userId));
+
+    // 요청이 나간 뒤에 접속한 사용자도 최근 대기 중인 요청을 받을 수 있게 다시 보내 준다.
+    sendRecentPendingHelpRequest(socket, userId).catch((error) =>
+      console.error("대기 중인 도움 요청 전달 실패:", error)
+    );
   });
 
   // 1) 도움 요청 생성 (요청자 -> 서버 -> 주변에 있는 모든 로그인 사용자)
@@ -145,7 +177,16 @@ io.on("connection", (socket) => {
         createdAt: new Date().toISOString(),
       });
 
-      if (typeof ack === "function") ack({ ok: true, id: record.id });
+      // 요청자 본인 계정을 뺀, 지금 접속해 있는 로그인 사용자 수 (0이면 화면에 안내)
+      const onlineSockets = await io.fetchSockets();
+      const recipients = new Set(
+        onlineSockets
+          .map((s) => s.data.userId)
+          .filter((uid) => uid && String(uid) !== requesterId)
+          .map(String)
+      ).size;
+
+      if (typeof ack === "function") ack({ ok: true, id: record.id, recipients });
     } catch (error) {
       console.error("help:request 처리 실패:", error);
       if (typeof ack === "function") {
