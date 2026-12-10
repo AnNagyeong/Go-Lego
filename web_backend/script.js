@@ -454,7 +454,7 @@ function initHelpSocket() {
   helpSocket.on("help:incoming", (request) => {
     if (!request?.id) return;
     const myUser = getStoredAuthUser();
-    if (myUser?.id && request.requesterId === myUser.id) return; // 본인 요청은 무시
+    if (myUser?.id && String(request.requesterId) === String(myUser.id)) return; // 본인 요청은 무시
 
     activeIncomingHelpRequest = request;
     showIncomingHelpRequest(request);
@@ -539,7 +539,10 @@ function requestSocialHelp() {
 
       currentHelpRequestId = result.id;
       if (socialHelpStatus) {
-        socialHelpStatus.textContent = "요청이 접수되었습니다. 가까운 봉사자 응답을 기다리는 중";
+        socialHelpStatus.textContent =
+          result.recipients === 0
+            ? "요청이 접수되었습니다. 지금 접속 중인 다른 사용자가 없어, 누군가 앱을 열면 바로 전달됩니다."
+            : "요청이 접수되었습니다. 가까운 봉사자 응답을 기다리는 중";
       }
     });
   });
